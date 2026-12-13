@@ -19,7 +19,7 @@ A Ruby port of [shtris](https://github.com/ContentsViewer/shtris), a falling-blo
 ```sh
 mise use -g github:eggplants/rbtris
 # or:
-MISE_EXPERIMENTAL=1 mise use -g 'spinel:eggplants/rbtris[tag_prefix=v]@0.1.0'
+MISE_EXPERIMENTAL=1 mise use -g spinel:eggplants/rbtris
 ```
 
 ### via Ruby
