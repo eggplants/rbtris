@@ -13,14 +13,14 @@ ruby = "4.0"
 depends = ["ci"]
 
 [tasks.ci]
-depends = ["lint", "test", "test:native"]
+depends = ["lint", "test", "test:native", "gem:test"]
 
 [tasks.lint]
 description = "Check syntax of every Ruby file with warnings on"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
-for f in main.rb lib/rbtris.rb lib/rbtris/*.rb test/*.rb; do
+for f in main.rb exe/rbtris rbtris.gemspec Rakefile Gemfile lib/rbtris.rb lib/rbtris/*.rb test/*.rb; do
   ruby -wc "$f" >/dev/null
 done
 '''
@@ -77,6 +77,33 @@ for args in --help --version "--level 99" "--seed 0" "--theme x" --bogus --no-be
   diff -u <(echo "$mri") <(echo "$native")
 done
 echo "native binary matches MRI"
+'''
+
+[tasks."gem:test"]
+description = "Build the gem, install it into a temporary GEM_HOME and compare the installed rbtris with MRI"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+gem build rbtris.gemspec --strict --output "$tmp/rbtris.gem"
+# Only the runtime files may ship: no tests, CI config or Spinel entry point.
+unexpected=$(tar -xOf "$tmp/rbtris.gem" data.tar.gz | tar -tz | grep -vE '^(lib/.+\.rb|exe/rbtris|LICENSE|README\.md)$' || true)
+if [ -n "$unexpected" ]; then
+  echo "unexpected files in the gem:" >&2
+  echo "$unexpected" >&2
+  exit 1
+fi
+export GEM_HOME="$tmp/gems" GEM_PATH="$tmp/gems"
+gem install --local --no-document --bindir "$tmp/bin" "$tmp/rbtris.gem"
+for args in --help --version "--level 99" "--seed 0" "--theme x" --bogus --no-beep; do
+  # shellcheck disable=SC2086
+  mri=$(ruby main.rb $args 2>&1 </dev/null; echo "status=$?")
+  # shellcheck disable=SC2086
+  installed=$("$tmp/bin/rbtris" $args 2>&1 </dev/null; echo "status=$?")
+  diff -u <(echo "$mri") <(echo "$installed")
+done
+echo "installed gem matches MRI"
 '''
 
 [tasks.run]

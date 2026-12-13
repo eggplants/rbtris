@@ -1,0 +1,9 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# The executable of the gem. main.rb at the repository root is the same entry
+# point for Spinel (`spinel main.rb -o rbtris`), which compiles that one file.
+
+require_relative "../lib/rbtris"
+
+exit(Rbtris::CLI.run(ARGV))

@@ -1,3 +1,9 @@
 /build/
 /.spinel
 /.log
+/pkg/
+/.bundle/
+*.gem
+# A gem does not pin its development dependencies. A tracked lockfile also records
+# the gem's own version, so bumping it would dirty the tree and `rake release` refuses that.
+/Gemfile.lock

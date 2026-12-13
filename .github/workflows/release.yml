@@ -1,8 +1,5 @@
 name: release
 
-# The mise spinel backend builds from the git tag. This workflow also attaches
-# Spinel-built binaries, for `mise use github:eggplants/rbtris` and for people
-# without Spinel.
 on:
   push:
     tags:
@@ -30,7 +27,6 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # -i.bak works with both GNU and BSD sed
       - run: sed -i.bak '/# \[skip ci\]/d' mise.toml && rm mise.toml.bak
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
       - name: Check that the tag matches VERSION
@@ -65,6 +61,22 @@ jobs:
           name: ${{ matrix.target }}
           path: dist/*.tar.gz
           if-no-files-found: error
+
+  gem:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: rubygems
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
+        with:
+          ruby-version: "4.0" # same as mise.toml
+      - run: bundle install
+      - uses: rubygems/release-gem@2654a0fe0dc39725c07fe84d7fe863a084f2424e # v1.5.0
 
   release:
     needs: build
