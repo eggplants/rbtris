@@ -1,0 +1,8 @@
+require_relative "rbtris/version"
+require_relative "rbtris/constants"
+require_relative "rbtris/rng"
+require_relative "rbtris/theme"
+require_relative "rbtris/input"
+require_relative "rbtris/game"
+require_relative "rbtris/terminal"
+require_relative "rbtris/cli"

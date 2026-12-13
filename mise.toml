@@ -1,0 +1,84 @@
+[env]
+# The Spinel release that CI builds rbtris with. mise does not install Spinel,
+# so `mise run spinel:install` builds it into .spinel/.
+SPINEL_VERSION = "2026.11.29"
+_.path = ["{{config_root}}/.spinel/bin"]
+
+[tools]
+claude = "latest" # [skip ci]
+pinact = "latest" # [skip ci]
+ruby = "4.0"
+
+[tasks.pre-commit]
+depends = ["ci"]
+
+[tasks.ci]
+depends = ["lint", "test", "test:native"]
+
+[tasks.lint]
+description = "Check syntax of every Ruby file with warnings on"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+for f in main.rb lib/rbtris.rb lib/rbtris/*.rb test/*.rb; do
+  ruby -wc "$f" >/dev/null
+done
+'''
+
+[tasks.test]
+description = "Run the tests on MRI"
+run = "ruby -w test/test_rbtris.rb"
+
+[tasks."spinel:install"]
+description = "Build Spinel $SPINEL_VERSION into .spinel/ unless spinel is already on PATH"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+if command -v spinel >/dev/null; then
+  spinel --version
+  exit 0
+fi
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+curl -fsSL -o "$tmp/spinel.tar.xz" \
+  "https://github.com/matz/spinel/releases/download/${SPINEL_VERSION}/spinel-${SPINEL_VERSION}.tar.xz"
+tar -xJf "$tmp/spinel.tar.xz" -C "$tmp"
+rm -rf .spinel
+mv "$tmp/spinel-${SPINEL_VERSION}" .spinel
+make -C .spinel -j"$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)"
+.spinel/bin/spinel --version
+'''
+
+[tasks.build]
+description = "Compile build/rbtris with Spinel, as the mise spinel backend does"
+depends = ["spinel:install"]
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p build
+spinel main.rb -o build/rbtris
+'''
+
+[tasks."test:native"]
+description = "Run the tests as a Spinel binary and compare the CLI with MRI"
+depends = ["build"]
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+spinel test/test_rbtris.rb -o build/test_rbtris
+ruby test/test_rbtris.rb > build/test-mri.txt
+./build/test_rbtris > build/test-native.txt
+diff -u build/test-mri.txt build/test-native.txt
+for args in --help --version "--level 99" "--seed 0" "--theme x" --bogus --no-beep; do
+  # shellcheck disable=SC2086
+  mri=$(ruby main.rb $args 2>&1 </dev/null; echo "status=$?")
+  # shellcheck disable=SC2086
+  native=$(./build/rbtris $args 2>&1 </dev/null; echo "status=$?")
+  diff -u <(echo "$mri") <(echo "$native")
+done
+echo "native binary matches MRI"
+'''
+
+[tasks.run]
+description = "Play on MRI"
+run = "ruby main.rb"

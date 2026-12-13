@@ -1,0 +1,95 @@
+name: release
+
+# The mise spinel backend builds from the git tag. This workflow also attaches
+# Spinel-built binaries, for `mise use github:eggplants/rbtris` and for people
+# without Spinel.
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+env:
+  MISE_EXPERIMENTAL: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            target: linux_amd64
+          - runner: ubuntu-24.04-arm
+            target: linux_arm64
+          - runner: macos-latest
+            target: darwin_arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # -i.bak works with both GNU and BSD sed
+      - run: sed -i.bak '/# \[skip ci\]/d' mise.toml && rm mise.toml.bak
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - name: Check that the tag matches VERSION
+        id: version
+        run: |
+          version=$(ruby main.rb --version)
+          if [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
+            echo "tag ${GITHUB_REF_NAME} does not match version ${version}" >&2
+            exit 1
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+      - name: Read the Spinel version
+        id: spinel
+        run: echo "version=$(mise env --json | jq -r .SPINEL_VERSION)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .spinel
+          key: spinel-${{ runner.os }}-${{ runner.arch }}-${{ steps.spinel.outputs.version }}
+      - run: mise run ci
+      - name: Package
+        env:
+          ARCHIVE: rbtris_${{ steps.version.outputs.version }}_${{ matrix.target }}
+        run: |
+          mkdir -p "dist/${ARCHIVE}"
+          cp build/rbtris LICENSE README.md "dist/${ARCHIVE}/"
+          strip "dist/${ARCHIVE}/rbtris"
+          "dist/${ARCHIVE}/rbtris" --version
+          if command -v ldd >/dev/null; then ldd "dist/${ARCHIVE}/rbtris"; else otool -L "dist/${ARCHIVE}/rbtris"; fi
+          tar -czf "dist/${ARCHIVE}.tar.gz" -C "dist/${ARCHIVE}" rbtris LICENSE README.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.target }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Write checksums
+        working-directory: dist
+        run: sha256sum -- *.tar.gz > checksums.txt && cat checksums.txt
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: ./dist/checksums.txt
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create "${GITHUB_REF_NAME}"
+          --repo "${GITHUB_REPOSITORY}"
+          --generate-notes --verify-tag
+          dist/*.tar.gz dist/checksums.txt
