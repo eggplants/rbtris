@@ -18,28 +18,13 @@ A Ruby port of [shtris](https://github.com/ContentsViewer/shtris), a falling-blo
 
 ## Install
 
-### via mise
-
 ```sh
 mise use -g github:eggplants/rbtris
 # or:
 MISE_EXPERIMENTAL=1 mise use -g spinel:eggplants/rbtris
-```
-
-### via RubyGems
-
-```sh
+# or:
 gem install rbtris
 ```
-
-### via Ruby
-
-```sh
-git clone https://github.com/eggplants/rbtris
-ruby rbtris/main.rb
-```
-
-rbtris needs Ruby 3.3 or later (not for the compiled binary), and a Unix terminal: it uses `stty`, so it does not run on Windows.
 
 ## Usage
 
@@ -82,16 +67,14 @@ The numpad works too: `4` `6` move, `1` `5` `9` and `3` `7` rotate, `0` holds, `
 ## Development
 
 ```sh
-mise run ci   # syntax check, tests on MRI and Spinel, and a build-and-install check of the gem
+mise install
+mise generate git-pre-commit -w
 ```
 
 ### Release
 
 1. Bump `VERSION` in `lib/rbtris/version.rb` and commit.
-2. Push a tag that matches it: `git tag vX.Y.Z && git push origin vX.Y.Z`.
-
-The [release workflow](.github/workflows/release.yml) checks the tag against the version, then builds the binaries,
-publishes the gem to RubyGems.org and creates the GitHub release.
+1. Push a tag that matches it: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 
 ## License
 
