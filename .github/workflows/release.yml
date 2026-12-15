@@ -38,13 +38,6 @@ jobs:
             exit 1
           fi
           echo "version=${version}" >> "$GITHUB_OUTPUT"
-      - name: Read the Spinel version
-        id: spinel
-        run: echo "version=$(mise env --json | jq -r .SPINEL_VERSION)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .spinel
-          key: spinel-${{ runner.os }}-${{ runner.arch }}-${{ steps.spinel.outputs.version }}
       - run: mise run ci
       - name: Package
         env:
