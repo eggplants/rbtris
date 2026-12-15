@@ -127,6 +127,13 @@ module Rbtris
         STDERR.write("#{PROG}: needs an interactive terminal\n")
         return 1
       end
+      # MRI on Windows has neither stty nor a non-blocking read of the
+      # console; the native build sets the console itself.
+      if RUBY_ENGINE == "ruby" && RUBY_PLATFORM.match?(/mswin|mingw/)
+        STDERR.write("#{PROG}: on Windows, use the native build: " \
+                     "https://github.com/eggplants/rbtris/releases\n")
+        return 1
+      end
 
       input = Input.new
       term = Terminal.new(input)
