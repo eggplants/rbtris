@@ -1,7 +1,8 @@
 module Rbtris
   # The real host for Game: the terminal, the clock and the debug log.
   # Spinel has no IO#raw or IO.console, so the terminal mode goes through
-  # stty, which works the same under MRI.
+  # stty, which works the same under MRI. The Windows console has no stty:
+  # there WindowsConsole sets the mode.
   class Terminal
     LOG = ".log"
 
@@ -76,10 +77,12 @@ module Rbtris
       bytes
     end
 
+    # Reads only while select reports input: on the Windows console a read
+    # waits for a key, non-blocking or not.
     def read_available
       out = +""
       begin
-        loop do
+        while IO.select([STDIN], nil, nil, 0)
           chunk = STDIN.read_nonblock(256)
           out << chunk
           break if chunk.length < 256
@@ -93,12 +96,14 @@ module Rbtris
     end
 
     def enter
-      @saved_stty = `stty -g 2>/dev/null`.chomp
+      # First, as the console shows escape sequences only once it is set.
+      console = WindowsConsole.raw
+      @saved_stty = `stty -g 2>/dev/null`.chomp unless console
       write("#{ESC}[?25l") # hide cursor
       write("#{ESC}[2J") # clear screen
       write("#{ESC}[#{ERRLOG_Y}H#{ESC}7") # save a cursor position below the game
       # No echo, no line buffering, no flow control; Ctrl-C arrives as a byte.
-      system("stty -echo -icanon -ixon -isig time 0 min 1 2>/dev/null")
+      system("stty -echo -icanon -ixon -isig time 0 min 1 2>/dev/null") unless console
     end
 
     def leave(message)
@@ -107,6 +112,7 @@ module Rbtris
       write(exit_line(message))
       write("#{ESC}8") # restore cursor position
       write("#{ESC}[?25h") # show cursor
+      WindowsConsole.restore # last, as the writes above are escape sequences
     end
 
     def exit_line(message)
