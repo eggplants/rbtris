@@ -55,6 +55,61 @@ jobs:
           path: dist/*.tar.gz
           if-no-files-found: error
 
+  windows:
+    # Spinel's native Windows port is best effort (docs/windows.md in Spinel),
+    # and so is this build: when it fails, the release goes out without it.
+    runs-on: windows-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - run: git config --global core.autocrlf false
+        shell: bash
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: sed -i '/# \[skip ci\]/d' mise.toml
+        shell: bash
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: github:eggplants/spinel-build
+      # spinel.exe compiles with UCRT64's gcc, as Spinel's Windows build does.
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+        with:
+          msystem: UCRT64
+          update: false
+          path-type: inherit
+          install: >-
+            zip
+            mingw-w64-ucrt-x86_64-gcc
+      - name: Build and test
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          spinel main.rb -o build/rbtris.exe
+          spinel test/test_rbtris.rb -o build/test_rbtris.exe
+          ./build/test_rbtris.exe
+      - name: Package
+        run: |
+          set -euo pipefail
+          version=$(./build/rbtris.exe --version | tr -d '\r')
+          if [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
+            echo "tag ${GITHUB_REF_NAME} does not match version ${version}" >&2
+            exit 1
+          fi
+          archive="rbtris_${version}_windows_amd64"
+          mkdir -p "dist/${archive}"
+          cp build/rbtris.exe LICENSE README.md "dist/${archive}/"
+          strip "dist/${archive}/rbtris.exe"
+          "dist/${archive}/rbtris.exe" --version
+          ldd "dist/${archive}/rbtris.exe"
+          (cd "dist/${archive}" && zip -q "../${archive}.zip" rbtris.exe LICENSE README.md)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows_amd64
+          path: dist/*.zip
+          if-no-files-found: error
+
   gem:
     needs: build
     runs-on: ubuntu-latest
@@ -74,7 +129,9 @@ jobs:
           owner: "142246"
 
   release:
-    needs: build
+    needs: [build, windows]
+    # Without the Windows build, if it failed.
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -88,7 +145,7 @@ jobs:
           merge-multiple: true
       - name: Write checksums
         working-directory: dist
-        run: sha256sum -- *.tar.gz > checksums.txt && cat checksums.txt
+        run: sha256sum -- rbtris_* > checksums.txt && cat checksums.txt
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-checksums: ./dist/checksums.txt
@@ -99,4 +156,4 @@ jobs:
           gh release create "${GITHUB_REF_NAME}"
           --repo "${GITHUB_REPOSITORY}"
           --generate-notes --verify-tag
-          dist/*.tar.gz dist/checksums.txt
+          dist/rbtris_* dist/checksums.txt

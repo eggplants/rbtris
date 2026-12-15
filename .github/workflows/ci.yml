@@ -26,3 +26,65 @@ jobs:
       - run: sed -i '/# \[skip ci\]/d' mise.toml
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
       - run: mise run ci
+
+  windows:
+    # Spinel's native Windows port is best effort (docs/windows.md in Spinel),
+    # and so is this job: its failure does not fail the workflow.
+    runs-on: windows-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - run: git config --global core.autocrlf false
+        shell: bash
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: sed -i '/# \[skip ci\]/d' mise.toml
+        shell: bash
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: github:eggplants/spinel-build
+      # spinel.exe compiles with UCRT64's gcc, as Spinel's Windows build does.
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+        with:
+          msystem: UCRT64
+          update: false
+          path-type: inherit
+          install: >-
+            diffutils
+            zip
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-ruby
+      - name: Compare the native build with MRI
+        run: |
+          set -euo pipefail
+          spinel --version
+          ruby --version
+          mkdir -p build
+          spinel main.rb -o build/rbtris.exe
+          spinel test/test_rbtris.rb -o build/test_rbtris.exe
+          # MRI on Windows writes CRLF, the native build LF.
+          ruby test/test_rbtris.rb | tr -d '\r' > build/test-mri.txt
+          ./build/test_rbtris.exe | tr -d '\r' > build/test-native.txt
+          diff -u build/test-mri.txt build/test-native.txt
+          for args in --help --version "--level 99" "--seed 0" "--theme x" --bogus --no-beep; do
+            # shellcheck disable=SC2086
+            mri=$(ruby main.rb $args 2>&1 </dev/null; echo "status=$?")
+            # shellcheck disable=SC2086
+            native=$(./build/rbtris.exe $args 2>&1 </dev/null; echo "status=$?")
+            diff -u <(echo "$mri" | tr -d '\r') <(echo "$native" | tr -d '\r')
+          done
+          echo "native binary matches MRI"
+      # The release's packaging, so that it fails here before a tag.
+      - name: Package
+        run: |
+          set -euo pipefail
+          version=$(./build/rbtris.exe --version | tr -d '\r')
+          archive="rbtris_${version}_windows_amd64"
+          mkdir -p "dist/${archive}"
+          cp build/rbtris.exe LICENSE README.md "dist/${archive}/"
+          strip "dist/${archive}/rbtris.exe"
+          "dist/${archive}/rbtris.exe" --version
+          ldd "dist/${archive}/rbtris.exe"
+          (cd "dist/${archive}" && zip -q "../${archive}.zip" rbtris.exe LICENSE README.md)
