@@ -1,6 +1,6 @@
 [tools]
 claude = "latest" # [skip ci]
-"github:eggplants/spinel-build" = "2026.11.29-6738-g2831521cd1"
+"github:eggplants/spinel-build" = "2026.11.29-8613-g58558b7b27"
 pinact = "latest" # [skip ci]
 ruby = "4.0"
 

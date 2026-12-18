@@ -23,6 +23,8 @@ jobs:
             target: linux_arm64
           - runner: macos-latest
             target: darwin_arm64
+          - runner: macos-15-intel
+            target: darwin_amd64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
@@ -56,8 +58,6 @@ jobs:
           if-no-files-found: error
 
   windows:
-    # Spinel's native Windows port is best effort (docs/windows.md in Spinel),
-    # and so is this build: when it fails, the release goes out without it.
     runs-on: windows-latest
     timeout-minutes: 30
     continue-on-error: true
@@ -73,7 +73,6 @@ jobs:
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           install_args: github:eggplants/spinel-build
-      # spinel.exe compiles with UCRT64's gcc, as Spinel's Windows build does.
       - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
         with:
           msystem: UCRT64
@@ -110,6 +109,58 @@ jobs:
           path: dist/*.zip
           if-no-files-found: error
 
+  android:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Download Spinel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("mise.toml", "rb"))["tools"]["github:eggplants/spinel-build"])')
+          gh release download "${version}" --repo eggplants/spinel-build \
+            --pattern '*-aarch64-linux-android.tar.gz' --output "${RUNNER_TEMP}/spinel.tar.gz"
+          gh attestation verify "${RUNNER_TEMP}/spinel.tar.gz" --repo eggplants/spinel-build
+      - name: Build, test and package
+        run: |
+          mkdir -m 777 dist
+          docker run --rm --security-opt seccomp=unconfined \
+            -v "${PWD}:/repo:ro" -v "${RUNNER_TEMP}/spinel.tar.gz:/spinel.tar.gz:ro" -v "${PWD}/dist:/dist" \
+            termux/termux-docker:aarch64 bash -euxo pipefail -c '
+              tag=$1
+              apt-get update
+              apt-get install -yq clang libandroid-execinfo libandroid-spawn libcrypt
+              mkdir "$TMPDIR/spinel"
+              tar -xzf /spinel.tar.gz -C "$TMPDIR/spinel" --strip-components 1
+              export LD_PRELOAD="$PREFIX/lib/libtermux-exec-ld-preload.so" PATH="$TMPDIR/spinel/bin:$PATH"
+              cp -R /repo "$TMPDIR/rbtris"
+              cd "$TMPDIR/rbtris"
+              mkdir -p build
+              spinel main.rb -o build/rbtris
+              spinel test/test_rbtris.rb -o build/test_rbtris
+              ./build/test_rbtris
+              version=$(./build/rbtris --version)
+              if [ "v${version}" != "${tag}" ]; then
+                echo "tag ${tag} does not match version ${version}" >&2
+                exit 1
+              fi
+              archive="rbtris_${version}_android_arm64"
+              mkdir -p "$TMPDIR/dist/${archive}"
+              cp build/rbtris LICENSE README.md "$TMPDIR/dist/${archive}/"
+              llvm-strip "$TMPDIR/dist/${archive}/rbtris"
+              "$TMPDIR/dist/${archive}/rbtris" --version
+              llvm-readelf -d "$TMPDIR/dist/${archive}/rbtris" | grep -E "NEEDED|RUNPATH"
+              tar -czf "/dist/${archive}.tar.gz" -C "$TMPDIR/dist/${archive}" rbtris LICENSE README.md
+            ' bash "${GITHUB_REF_NAME}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android_arm64
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
   gem:
     needs: build
     runs-on: ubuntu-latest
@@ -122,15 +173,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
         with:
-          ruby-version: "4.0" # same as mise.toml
+          ruby-version: "4.0"
       - run: bundle install
       - uses: rubygems/release-gem@2654a0fe0dc39725c07fe84d7fe863a084f2424e # v1.5.0
         with:
           owner: "142246"
 
   release:
-    needs: [build, windows]
-    # Without the Windows build, if it failed.
+    needs: [build, windows, android]
     if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
