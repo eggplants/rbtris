@@ -1,6 +1,5 @@
 [tools]
 "github:eggplants/spinel-build" = "2026.12.22"
-pinact = "5.0.2" # [skip ci]
 ruby = "4.0"
 
 [tasks.pre-commit]
